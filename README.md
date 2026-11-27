@@ -1,4 +1,4 @@
-# DNS Protection
+# Siyaj
 
 Android application built with React Native, TypeScript, and the React Native Community CLI. Stages 01–06 have implementations. The Android VPN filters DNS against four bundled lists and forwards allowed queries over DNS over HTTPS. A native floating companion reacts to risky DNS events. The React Native UI provides protection control, risk history, permissions, privacy information, and companion customization.
 
@@ -26,6 +26,8 @@ Home shows the most recent recorded risk. The companion appears over browsers an
 Risk events are written by the native service to an atomic JSON file in app private storage, even when the React Native UI is closed. Only adult, phishing, malware, and suspicious domains are recorded. Repeated events for the same domain and category within 60 seconds are collapsed, and the newest 300 records are kept. Each record has a category, domain, action, and timestamp. History supports category filtering, individual deletion, and clearing all records. AsyncStorage holds a UI mirror; edits go through the native store first.
 
 Companion settings also live in app private native storage and are mirrored to AsyncStorage. Settings provide shield, bear, robot, cat, and ghost characters; a gallery image copied into persistent app storage; small, medium, and large sizes; left or right placement; animations; preview; and restore defaults. Changes refresh the actual system overlay while it is visible. The UI follows the device light or dark mode.
+
+Settings also offers an English/Arabic switch. The choice is saved in both native preferences and AsyncStorage, so the React Native screens, foreground notification, and floating warnings use the selected language. Arabic uses right-to-left layout and the bundled IBM Plex Sans Arabic regular and bold fonts. The font's SIL Open Font License is in `android/app/src/main/assets/fonts/OFL-IBMPlexSansArabic.txt`.
 
 DNS alone cannot tell when a browsing session ends, so the fallback timeout controls the companion's visibility. DNS over TCP, DNS inside apps using their own encrypted resolver, and Android Private DNS are not intercepted. Large DNS responses may exceed the VPN MTU. On-device checks cover ordinary UDP DNS and the overlay above Chrome, but the remaining edge cases need testing before production use.
 
@@ -94,6 +96,8 @@ The output is `android/app/build/outputs/apk/debug/app-debug.apk`. Do not distri
 To build an APK that includes the JavaScript bundle and runs without Metro:
 
 ```powershell
+cd D:\dev\dnsapp
+$env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr'
 cd android
 .\gradlew.bat :app:assembleRelease -PreactNativeArchitectures=arm64-v8a
 ```

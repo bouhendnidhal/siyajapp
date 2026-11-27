@@ -1,13 +1,14 @@
-import React, {useCallback, useEffect, useRef, useState} from 'react';
+import React, {createContext, useCallback, useContext, useEffect, useRef, useState} from 'react';
 import {
-  Alert, AppState, FlatList, Image, PermissionsAndroid, Platform, Pressable,
-  ScrollView, StatusBar, StyleSheet, Switch, Text, useColorScheme, View,
+  Alert, AppState, FlatList, Image, Linking, PermissionsAndroid, Platform, Pressable,
+  ScrollView, StatusBar, StyleSheet, Switch, Text as NativeText, useColorScheme, View,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {FileSystem} from 'react-native-file-access';
 import {launchImageLibrary} from 'react-native-image-picker';
 import {SafeAreaProvider, useSafeAreaInsets} from 'react-native-safe-area-context';
-import {KEYS, saveCompanion, saveHistory} from './src/storage';
+import {KEYS, saveCompanion, saveHistory, saveLanguage} from './src/storage';
+import {Language, tr} from './src/i18n';
 import {theme, Theme} from './src/theme';
 import {
   CompanionCharacter, CompanionPosition, CompanionSettings, CompanionSize,
@@ -17,13 +18,22 @@ import {
 
 type Tab = 'home' | 'history' | 'settings';
 type Filter = 'ALL' | 'ADULT' | 'DANGEROUS' | 'SUSPICIOUS';
-const CHARACTERS: {id: CompanionCharacter; label: string; face: string}[] = [
-  {id: 'shield', label: 'Shield', face: '🛡️'},
-  {id: 'bear', label: 'Bear', face: '🐻'},
-  {id: 'robot', label: 'Robot', face: '🤖'},
-  {id: 'cat', label: 'Cat', face: '🐱'},
-  {id: 'ghost', label: 'Ghost', face: '👻'},
+const CHARACTERS: {id: CompanionCharacter; face: string}[] = [
+  {id: 'shield', face: '🛡️'},
+  {id: 'bear', face: '🐻'},
+  {id: 'robot', face: '🤖'},
+  {id: 'cat', face: '🐱'},
+  {id: 'ghost', face: '👻'},
 ];
+
+const LanguageContext = createContext<Language>('en');
+function Text({style, ...props}: React.ComponentProps<typeof NativeText>) {
+  const language = useContext(LanguageContext);
+  return <NativeText {...props} style={[
+    language === 'ar' && styles.arabicText,
+    style,
+  ]} />;
+}
 
 export default function App() {
   const dark = useColorScheme() === 'dark';
@@ -45,6 +55,8 @@ function ProtectionApp({colors}: {colors: Theme}) {
   const [showIntro, setShowIntro] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [language, setLanguage] = useState<Language>('en');
+  const t = (key: Parameters<typeof tr>[1]) => tr(language, key);
   const historyRef = useRef('');
 
   const refreshStatus = useCallback(async () => {
@@ -92,11 +104,12 @@ function ProtectionApp({colors}: {colors: Theme}) {
     }
     async function load() {
       try {
-        const [cachedHistory, cachedCompanion, intro, oldIntro] = await Promise.all([
+        const [cachedHistory, cachedCompanion, intro, oldIntro, cachedLanguage] = await Promise.all([
           AsyncStorage.getItem(KEYS.history),
           AsyncStorage.getItem(KEYS.companion),
           AsyncStorage.getItem(KEYS.onboarding),
           AsyncStorage.getItem('setup-intro-seen'),
+          AsyncStorage.getItem(KEYS.language),
         ]);
         if (!live) return;
         const events = parseHistory(cachedHistory);
@@ -104,6 +117,8 @@ function ProtectionApp({colors}: {colors: Theme}) {
         setHistory(events);
         setCompanion(parseSettings(cachedCompanion));
         setShowIntro(intro !== 'yes' && oldIntro !== 'yes');
+        const savedLanguage = await engine.getLanguage().catch(() => cachedLanguage);
+        if (live) setLanguage(savedLanguage === 'ar' ? 'ar' : 'en');
         await Promise.all([refreshStatus(), refreshHistory(), refreshCompanion()]);
       } catch (failure) {if (live) setError(String(failure));}
     }
@@ -153,7 +168,7 @@ function ProtectionApp({colors}: {colors: Theme}) {
       if (result.didCancel) return;
       if (result.errorCode) throw new Error(result.errorMessage || result.errorCode);
       const source = result.assets?.[0]?.uri;
-      if (!source) throw new Error('No image was selected');
+      if (!source) throw new Error(t('noImage'));
       const directory = await engine.getCompanionImageDirectory();
       const destination = directory + '/companion-' + Date.now() + '.jpg';
       await FileSystem.cp(source, destination);
@@ -175,9 +190,9 @@ function ProtectionApp({colors}: {colors: Theme}) {
   }
 
   function clearHistory() {
-    Alert.alert('Clear risk history?', 'This removes local risk records from the app and VPN service.', [
-      {text: 'Cancel', style: 'cancel'},
-      {text: 'Clear', style: 'destructive', onPress: async () => {
+    Alert.alert(t('clearQuestion'), t('clearDetail'), [
+      {text: t('cancel'), style: 'cancel'},
+      {text: t('clear'), style: 'destructive', onPress: async () => {
         try {await engine.clearRiskHistory(); await refreshHistory();}
         catch (failure) {setError(String(failure));}
       }},
@@ -185,9 +200,9 @@ function ProtectionApp({colors}: {colors: Theme}) {
   }
 
   function resetCompanion() {
-    Alert.alert('Restore default companion?', 'Your selected character and appearance will be reset.', [
-      {text: 'Cancel', style: 'cancel'},
-      {text: 'Restore', onPress: () => updateCompanion(DEFAULT_SETTINGS)},
+    Alert.alert(t('restoreQuestion'), t('restoreDetail'), [
+      {text: t('cancel'), style: 'cancel'},
+      {text: t('restore'), onPress: () => updateCompanion(DEFAULT_SETTINGS)},
     ]);
   }
 
@@ -198,6 +213,18 @@ function ProtectionApp({colors}: {colors: Theme}) {
     }
   }
 
+  async function changeLanguage(next: Language) {
+    try {
+      await engine.setLanguage(next);
+      setLanguage(next);
+      await saveLanguage(next);
+    } catch (failure) {setError(String(failure));}
+  }
+
+  function openDeveloperLink(url: string) {
+    Linking.openURL(url).catch(failure => setError(String(failure)));
+  }
+
   const filtered = history.filter(item => {
     if (filter === 'ALL') return true;
     if (filter === 'DANGEROUS') return item.category === 'PHISHING' || item.category === 'MALWARE';
@@ -206,30 +233,31 @@ function ProtectionApp({colors}: {colors: Theme}) {
   const blockedCount = history.filter(item => item.category !== 'SUSPICIOUS').length;
   const warningCount = history.filter(item => item.category === 'SUSPICIOUS').length;
 
-  return <View style={[styles.root, {backgroundColor: colors.background}]}>
+  return <LanguageContext.Provider value={language}>
+    <View style={[styles.root, {backgroundColor: colors.background}, language === 'ar' ? styles.rtl : styles.ltr]}>
     {tab === 'home' && <ScrollView
       contentContainerStyle={[styles.scroll, {paddingTop: insets.top + 22}]}
       showsVerticalScrollIndicator={false}>
-      <Header title="DNS Protection" subtitle="YOUR LOCAL COMPANION" colors={colors} />
+      <Header title={t('appName')} subtitle={t('homeSubtitle')} colors={colors} />
       {showIntro && <View style={[styles.intro, {backgroundColor: colors.greenTint}]}>
-        <Text style={[styles.introTitle, {color: colors.text}]}>Protection, explained simply</Text>
+        <Text style={[styles.introTitle, {color: colors.text}]}>{t('introTitle')}</Text>
         <Text style={[styles.body, {color: colors.muted}]}>
-          A local VPN checks DNS names. It blocks listed adult and dangerous domains and warns about suspicious ones. Allow VPN and display-over-apps access to enable the full experience.
+          {t('introBody')}
         </Text>
         <Pressable onPress={async () => {
           await AsyncStorage.setItem(KEYS.onboarding, 'yes');
           setShowIntro(false);
-        }} accessibilityRole="button"><Text style={[styles.inlineAction, {color: colors.green}]}>Continue</Text></Pressable>
+        }} accessibilityRole="button"><Text style={[styles.inlineAction, {color: colors.green}]}>{t('continue')}</Text></Pressable>
       </View>}
       <View style={[styles.hero, {backgroundColor: colors.surface, borderColor: colors.line}]}>
         <View style={styles.heroTop}>
           <Text style={styles.heroEmoji}>{status?.active ? '🛡️' : '◌'}</Text>
           <View style={styles.heroText}>
             <Text style={[styles.heroTitle, {color: colors.text}]}>
-              {status?.active ? 'Protection is on' : 'Protection is off'}
+              {status?.active ? t('protectionOn') : t('protectionOff')}
             </Text>
             <Text style={[styles.body, {color: colors.muted}]}>
-              {status?.active ? 'DNS filtering is running in the background.' : 'Turn it on to check risky domains.'}
+              {status?.active ? t('running') : t('turnOnHint')}
             </Text>
           </View>
         </View>
@@ -239,53 +267,52 @@ function ProtectionApp({colors}: {colors: Theme}) {
           onPress={toggleProtection}
           style={[styles.primaryButton, {backgroundColor: status?.active ? colors.elevated : colors.green}]}>
           <Text style={[styles.primaryButtonText, {color: status?.active ? colors.text : colors.onGreen}]}>
-            {busy ? 'Please wait…' : status?.active ? 'Turn protection off' : 'Turn protection on'}
+            {busy ? t('pleaseWait') : status?.active ? t('turnOff') : t('turnOn')}
           </Text>
         </Pressable>
       </View>
       <View style={styles.metrics}>
-        <Metric label="Blocked" value={blockedCount} color={colors.red} colors={colors} />
-        <Metric label="Warnings" value={warningCount} color={colors.amber} colors={colors} />
+        <Metric label={t('blocked')} value={blockedCount} color={colors.red} colors={colors} />
+        <Metric label={t('warnings')} value={warningCount} color={colors.amber} colors={colors} />
       </View>
       <View style={styles.sectionHeader}>
-        <Text style={[styles.sectionTitle, {color: colors.text}]}>Companion</Text>
+        <Text style={[styles.sectionTitle, {color: colors.text}]}>{t('companion')}</Text>
         <Pressable onPress={() => setTab('settings')} accessibilityRole="button">
-          <Text style={[styles.inlineAction, {color: colors.green}]}>Customize</Text>
+          <Text style={[styles.inlineAction, {color: colors.green}]}>{t('customize')}</Text>
         </Pressable>
       </View>
       <View style={[styles.companionRow, {borderColor: colors.line}]}>
         <Avatar settings={companion} size={58} colors={colors} />
         <View style={styles.fill}>
           <Text style={[styles.rowTitle, {color: colors.text}]}>
-            {companion.character === 'custom' ? 'Your image' : capitalize(companion.character)}
+            {companion.character === 'custom' ? t('yourImage') : t(companion.character)}
           </Text>
           <Text style={[styles.caption, {color: colors.muted}]}>
-            {capitalize(companion.size)} · {capitalize(companion.position)} edge
+            {t(companion.size)} · {t(companion.position)} {t('edge')}
           </Text>
         </View>
         {status?.active && permissions?.overlay && <Pressable
           onPress={() => engine.previewCompanion().catch(failure => setError(String(failure)))}
           accessibilityRole="button">
-          <Text style={[styles.inlineAction, {color: colors.green}]}>Preview</Text>
+          <Text style={[styles.inlineAction, {color: colors.green}]}>{t('preview')}</Text>
         </Pressable>}
       </View>
       <View style={styles.sectionHeader}>
-        <Text style={[styles.sectionTitle, {color: colors.text}]}>Recent risk</Text>
+        <Text style={[styles.sectionTitle, {color: colors.text}]}>{t('recentRisk')}</Text>
         <Pressable onPress={() => setTab('history')} accessibilityRole="button">
-          <Text style={[styles.inlineAction, {color: colors.green}]}>See history</Text>
+          <Text style={[styles.inlineAction, {color: colors.green}]}>{t('seeHistory')}</Text>
         </Pressable>
       </View>
       {history[0] ? <EventRow item={history[0]} colors={colors} compact /> :
-        <Text style={[styles.body, {color: colors.muted}]}>No risky domains recorded yet.</Text>}
+        <Text style={[styles.body, {color: colors.muted}]}>{t('noRiskDomains')}</Text>}
       {permissions && (!permissions.overlay || !permissions.notifications) &&
         <View style={[styles.notice, {backgroundColor: colors.surface, borderColor: colors.line}]}>
-          <Text style={[styles.rowTitle, {color: colors.text}]}>Finish setup</Text>
+          <Text style={[styles.rowTitle, {color: colors.text}]}>{t('finishSetup')}</Text>
           <Text style={[styles.body, {color: colors.muted}]}>
-            {permissions.overlay ? 'Allow notifications to see the protection status.' :
-              'Allow display over other apps to see floating warnings.'}
+            {permissions.overlay ? t('allowNotifications') : t('allowOverlay')}
           </Text>
           <Pressable onPress={() => setTab('settings')} accessibilityRole="button">
-            <Text style={[styles.inlineAction, {color: colors.green}]}>Open permissions</Text>
+            <Text style={[styles.inlineAction, {color: colors.green}]}>{t('openPermissions')}</Text>
           </Pressable>
         </View>}
       {!!status?.lastFailure && <Text style={[styles.error, {color: colors.red}]}>{status.lastFailure}</Text>}
@@ -296,21 +323,21 @@ function ProtectionApp({colors}: {colors: Theme}) {
       keyExtractor={item => item.id}
       contentContainerStyle={[styles.scroll, {paddingTop: insets.top + 22}]}
       ListHeaderComponent={<>
-        <Header title="Risk history" subtitle="ONLY RISKY DOMAINS" colors={colors} />
+        <Header title={t('historyTitle')} subtitle={t('historySubtitle')} colors={colors} />
         <Text style={[styles.body, {color: colors.muted}]}>
-          Stored on this device. Normal browsing is never added here.
+          {t('historyPrivacy')}
         </Text>
         <View style={styles.filterRow}>
           {(['ALL', 'ADULT', 'DANGEROUS', 'SUSPICIOUS'] as Filter[]).map(value =>
-            <Chip key={value} selected={filter === value} label={capitalize(value.toLowerCase())}
+            <Chip key={value} selected={filter === value} label={t(value === 'ALL' ? 'all' : value === 'ADULT' ? 'adult' : value === 'DANGEROUS' ? 'dangerous' : 'suspicious')}
               colors={colors} onPress={() => setFilter(value)} />)}
         </View>
         {history.length > 0 && <Pressable onPress={clearHistory} accessibilityRole="button">
-          <Text style={[styles.inlineAction, {color: colors.red}]}>Clear all history</Text>
+          <Text style={[styles.inlineAction, {color: colors.red}]}>{t('clearAll')}</Text>
         </Pressable>}
       </>}
       ListEmptyComponent={<Text style={[styles.empty, {color: colors.muted}]}>
-        {history.length ? 'No events in this category.' : 'No risk events yet.'}
+        {history.length ? t('noCategoryEvents') : t('noEvents')}
       </Text>}
       renderItem={({item}) => <EventRow item={item} colors={colors}
         onDelete={() => deleteEvent(item.id)} />}
@@ -320,26 +347,41 @@ function ProtectionApp({colors}: {colors: Theme}) {
     {tab === 'settings' && <ScrollView
       contentContainerStyle={[styles.scroll, {paddingTop: insets.top + 22}]}
       showsVerticalScrollIndicator={false}>
-      <Header title="Settings" subtitle="MAKE IT YOURS" colors={colors} />
-      <Text style={[styles.sectionTitle, {color: colors.text}]}>Companion</Text>
+      <View style={[styles.creditBar, {backgroundColor: colors.surface, borderColor: colors.line}]}>
+        <Text style={[styles.creditText, {color: colors.muted}]}>{t('madeBy')}</Text>
+        <View style={styles.socialLinks}>
+          <Pressable onPress={() => openDeveloperLink('https://github.com/bouhendnidhal')}
+            accessibilityRole="link" accessibilityLabel="Nidhal Bouhend on GitHub"
+            hitSlop={8} style={[styles.socialIcon, {backgroundColor: colors.elevated}]}>
+            <Text style={[styles.socialIconText, {color: colors.text}]}>GH</Text>
+          </Pressable>
+          <Pressable onPress={() => openDeveloperLink('https://www.linkedin.com/in/bouhendnidhal/')}
+            accessibilityRole="link" accessibilityLabel="Nidhal Bouhend on LinkedIn"
+            hitSlop={8} style={[styles.socialIcon, styles.linkedinIcon]}>
+            <Text style={styles.linkedinIconText}>in</Text>
+          </Pressable>
+        </View>
+      </View>
+      <Header title={t('settings')} subtitle={t('settingsSubtitle')} colors={colors} />
+      <Text style={[styles.sectionTitle, {color: colors.text}]}>{t('companion')}</Text>
       <Text style={[styles.body, {color: colors.muted}]}>
-        Changes here update the actual floating companion.
+        {t('companionDetail')}
       </Text>
       <View style={[styles.previewCard, {backgroundColor: colors.surface, borderColor: colors.line}]}>
         <Avatar settings={companion} size={80} colors={colors} />
         <View style={styles.fill}>
-          <Text style={[styles.rowTitle, {color: colors.text}]}>Be careful out there.</Text>
+          <Text style={[styles.rowTitle, {color: colors.text}]}>{t('previewWarning')}</Text>
           <Text style={[styles.caption, {color: colors.muted}]}>
-            Preview of your selected companion and a warning.
+            {t('previewDetail')}
           </Text>
         </View>
       </View>
       {status?.active && permissions?.overlay && <Pressable
         onPress={() => engine.previewCompanion().catch(failure => setError(String(failure)))}
         style={styles.previewLink} accessibilityRole="button">
-        <Text style={[styles.inlineAction, {color: colors.green}]}>Show floating preview</Text>
+        <Text style={[styles.inlineAction, {color: colors.green}]}>{t('showPreview')}</Text>
       </Pressable>}
-      <Text style={[styles.groupLabel, {color: colors.muted}]}>CHARACTER</Text>
+      <Text style={[styles.groupLabel, {color: colors.muted}]}>{t('character')}</Text>
       <View style={styles.characterGrid}>
         {CHARACTERS.map(option =>
           <Pressable key={option.id} accessibilityRole="button"
@@ -349,65 +391,71 @@ function ProtectionApp({colors}: {colors: Theme}) {
               borderColor: companion.character === option.id ? colors.green : colors.line,
             }]}>
             <Text style={styles.characterEmoji}>{option.face}</Text>
-            <Text style={[styles.characterLabel, {color: colors.text}]}>{option.label}</Text>
+            <Text style={[styles.characterLabel, {color: colors.text}]}>{t(option.id === 'custom' ? 'yourImage' : option.id)}</Text>
           </Pressable>)}
       </View>
       <Pressable onPress={importPhoto} style={[styles.outlineButton, {borderColor: colors.line}]}
         accessibilityRole="button">
-        <Text style={[styles.outlineText, {color: colors.text}]}>Choose image from gallery</Text>
+        <Text style={[styles.outlineText, {color: colors.text}]}>{t('chooseImage')}</Text>
       </Pressable>
-      <Text style={[styles.groupLabel, {color: colors.muted}]}>SIZE</Text>
+      <Text style={[styles.groupLabel, {color: colors.muted}]}>{t('size')}</Text>
       <View style={styles.choiceRow}>
         {(['small', 'medium', 'large'] as CompanionSize[]).map(value =>
-          <Choice key={value} label={capitalize(value)} selected={companion.size === value}
+          <Choice key={value} label={t(value)} selected={companion.size === value}
             colors={colors} onPress={() => updateCompanion({...companion, size: value})} />)}
       </View>
-      <Text style={[styles.groupLabel, {color: colors.muted}]}>DEFAULT EDGE</Text>
+      <Text style={[styles.groupLabel, {color: colors.muted}]}>{t('defaultEdge')}</Text>
       <View style={styles.choiceRow}>
         {(['left', 'right'] as CompanionPosition[]).map(value =>
-          <Choice key={value} label={capitalize(value)} selected={companion.position === value}
+          <Choice key={value} label={t(value)} selected={companion.position === value}
             colors={colors} onPress={() => updateCompanion({...companion, position: value})} />)}
       </View>
       <View style={[styles.switchRow, {borderColor: colors.line}]}>
         <View style={styles.fill}>
-          <Text style={[styles.rowTitle, {color: colors.text}]}>Light animations</Text>
-          <Text style={[styles.caption, {color: colors.muted}]}>A short pop when a warning appears.</Text>
+          <Text style={[styles.rowTitle, {color: colors.text}]}>{t('lightAnimations')}</Text>
+          <Text style={[styles.caption, {color: colors.muted}]}>{t('animationDetail')}</Text>
         </View>
         <Switch value={companion.animations}
           onValueChange={value => {updateCompanion({...companion, animations: value});}}
-          trackColor={{false: colors.line, true: colors.green}} accessibilityLabel="Companion animations" />
+          trackColor={{false: colors.line, true: colors.green}} accessibilityLabel={t('animationLabel')} />
       </View>
       <Pressable onPress={resetCompanion} accessibilityRole="button">
-        <Text style={[styles.inlineAction, styles.reset, {color: colors.red}]}>Restore default appearance</Text>
+        <Text style={[styles.inlineAction, styles.reset, {color: colors.red}]}>{t('restoreAppearance')}</Text>
       </Pressable>
-      <Text style={[styles.sectionTitle, styles.sectionGap, {color: colors.text}]}>Permissions</Text>
-      <PermissionRow title="VPN" ready={permissions?.vpn} detail="Required for DNS filtering."
-        colors={colors} action="Start protection" onPress={toggleProtection} />
-      <PermissionRow title="Display over apps" ready={permissions?.overlay}
-        detail="Required for warnings above browsers." colors={colors}
-        action="Open settings" onPress={() => engine.openOverlaySettings().catch(failure => setError(String(failure)))} />
-      <PermissionRow title="Notifications" ready={permissions?.notifications}
-        detail="Shows ongoing protection status." colors={colors}
-        action="Allow" onPress={requestNotifications} />
-      <PermissionRow title="Battery restrictions" ready={permissions?.batteryUnrestricted}
-        detail="Optional. Change only if Android stops protection." colors={colors}
-        action="Open settings" onPress={() => engine.openBatterySettings().catch(failure => setError(String(failure)))} />
+      <Text style={[styles.sectionTitle, styles.sectionGap, {color: colors.text}]}>{t('language')}</Text>
+      <Text style={[styles.body, {color: colors.muted}]}>{t('languageDetail')}</Text>
+      <View style={styles.choiceRow}>
+        <Choice label={t('english')} selected={language === 'en'} colors={colors} onPress={() => changeLanguage('en')} />
+        <Choice label={t('arabic')} selected={language === 'ar'} colors={colors} onPress={() => changeLanguage('ar')} />
+      </View>
+      <Text style={[styles.sectionTitle, styles.sectionGap, {color: colors.text}]}>{t('permissions')}</Text>
+      <PermissionRow title="VPN" ready={permissions?.vpn} detail={t('vpnDetail')}
+        colors={colors} action={t('startProtection')} onPress={toggleProtection} />
+      <PermissionRow title={t('overlay')} ready={permissions?.overlay}
+        detail={t('overlayDetail')} colors={colors}
+        action={t('openSettings')} onPress={() => engine.openOverlaySettings().catch(failure => setError(String(failure)))} />
+      <PermissionRow title={t('notifications')} ready={permissions?.notifications}
+        detail={t('notificationDetail')} colors={colors}
+        action={t('allow')} onPress={requestNotifications} />
+      <PermissionRow title={t('battery')} ready={permissions?.batteryUnrestricted}
+        detail={t('batteryDetail')} colors={colors}
+        action={t('openSettings')} onPress={() => engine.openBatterySettings().catch(failure => setError(String(failure)))} />
       <Pressable onPress={() => engine.openVpnSettings().catch(failure => setError(String(failure)))}
         accessibilityRole="button" style={styles.settingsLink}>
-        <Text style={[styles.inlineAction, {color: colors.green}]}>Android VPN settings · Always-on VPN</Text>
+        <Text style={[styles.inlineAction, {color: colors.green}]}>{t('vpnSettings')}</Text>
       </Pressable>
-      <Text style={[styles.sectionTitle, styles.sectionGap, {color: colors.text}]}>Blocklists & privacy</Text>
+      <Text style={[styles.sectionTitle, styles.sectionGap, {color: colors.text}]}>{t('privacyTitle')}</Text>
       <Text style={[styles.body, {color: colors.muted}]}>
-        Four local lists are bundled with this build. Snapshot: 27 Nov 2026. Automatic updates are not enabled.
+        {t('blocklistDetail')}
       </Text>
       <Text style={[styles.body, styles.privacy, {color: colors.muted}]}>
-        Risk history and companion settings stay on this device. Allowed DNS queries go to Cloudflare over HTTPS. The app does not inspect web pages or save normal browsing.
+        {t('privacyDetail')}
       </Text>
     </ScrollView>}
 
     {!!error && <Pressable onPress={() => setError('')}
       style={[styles.errorBar, {backgroundColor: colors.red}]} accessibilityRole="button">
-      <Text style={styles.errorBarText}>{error} · Dismiss</Text>
+      <Text style={styles.errorBarText}>{error} · {t('dismiss')}</Text>
     </Pressable>}
     <View style={[styles.tabBar, {
       backgroundColor: colors.surface, borderColor: colors.line, paddingBottom: Math.max(insets.bottom, 10),
@@ -416,12 +464,12 @@ function ProtectionApp({colors}: {colors: Theme}) {
         <Pressable key={value} onPress={() => setTab(value)} accessibilityRole="tab"
           accessibilityState={{selected: tab === value}} style={styles.tab}>
           <Text style={[styles.tabLabel, {color: tab === value ? colors.green : colors.muted}]}>
-            {capitalize(value)}
+            {t(value)}
           </Text>
           {tab === value && <View style={[styles.tabMark, {backgroundColor: colors.green}]} />}
         </Pressable>)}
     </View>
-  </View>;
+  </View></LanguageContext.Provider>;
 }
 
 function Header({title, subtitle, colors}: {title: string; subtitle: string; colors: Theme}) {
@@ -454,17 +502,18 @@ function EventRow({item, colors, compact, onDelete}: {
   item: RiskEvent; colors: Theme; compact?: boolean; onDelete?: () => void;
 }) {
   const tint = riskColor(item.category, colors);
-  const date = new Date(item.timestamp).toLocaleString();
+  const language = useContext(LanguageContext);
+  const date = new Date(item.timestamp).toLocaleString(language === 'ar' ? 'ar-DZ' : 'en-US');
   return <View style={[styles.eventRow, {borderColor: colors.line}]}>
     <View style={styles.fill}>
-      <Text style={[styles.eventCategory, {color: tint}]}>{riskLabel(item.category)}</Text>
-      <Text style={[styles.rowTitle, {color: colors.text}]} numberOfLines={2}>{item.domain}</Text>
+      <Text style={[styles.eventCategory, {color: tint}]}>{riskLabel(item.category, language)}</Text>
+      <Text style={[styles.rowTitle, {color: colors.text}, styles.domain]} numberOfLines={2}>{item.domain}</Text>
       <Text style={[styles.caption, {color: colors.muted}]}>
-        {actionLabel(item.action)} · {date}
+        {actionLabel(item.action, language)} · {date}
       </Text>
     </View>
     {!compact && onDelete && <Pressable onPress={onDelete} accessibilityRole="button"
-      accessibilityLabel={'Delete ' + item.domain} style={styles.deleteButton}>
+      accessibilityLabel={tr(language, 'delete') + ' ' + item.domain} style={styles.deleteButton}>
       <Text style={[styles.deleteText, {color: colors.muted}]}>×</Text>
     </Pressable>}
   </View>;
@@ -497,38 +546,54 @@ function Choice({label, selected, colors, onPress}: {
 function PermissionRow({title, ready, detail, action, colors, onPress}: {
   title: string; ready?: boolean; detail: string; action: string; colors: Theme; onPress: () => void;
 }) {
+  const language = useContext(LanguageContext);
   return <View style={[styles.permissionRow, {borderColor: colors.line}]}>
     <View style={styles.fill}>
       <Text style={[styles.rowTitle, {color: colors.text}]}>{title}</Text>
       <Text style={[styles.caption, {color: colors.muted}]}>{detail}</Text>
     </View>
-    {ready ? <Text style={[styles.ready, {color: colors.green}]}>Ready</Text> :
+    {ready ? <Text style={[styles.ready, {color: colors.green}]}>{tr(language, 'ready')}</Text> :
       <Pressable onPress={onPress} accessibilityRole="button">
         <Text style={[styles.inlineAction, {color: colors.green}]}>{action}</Text>
       </Pressable>}
   </View>;
 }
 
-function capitalize(value: string) {return value.charAt(0).toUpperCase() + value.slice(1).toLowerCase();}
-function riskLabel(value: RiskCategory) {
-  return value === 'ADULT' ? 'ADULT CONTENT' :
-    value === 'SUSPICIOUS' ? 'SUSPICIOUS' :
-    value === 'PHISHING' ? 'PHISHING' : 'MALWARE';
+function riskLabel(value: RiskCategory, language: Language) {
+  return tr(language, value === 'ADULT' ? 'adultContent' :
+    value === 'SUSPICIOUS' ? 'suspicious' :
+    value === 'PHISHING' ? 'phishing' : 'malware');
 }
 function riskColor(value: RiskCategory, colors: Theme) {
   return value === 'ADULT' ? colors.red : value === 'SUSPICIOUS' ? colors.amber : colors.red;
 }
-function actionLabel(value: string) {
-  if (value === 'blocked') return 'Blocked';
-  if (value === 'warned') return 'Warned';
-  if (value === 'left_site') return 'Left website';
-  if (value.startsWith('allowed_')) return 'Temporarily allowed';
+function actionLabel(value: string, language: Language) {
+  if (value === 'blocked') return tr(language, 'blocked');
+  if (value === 'warned') return tr(language, 'warned');
+  if (value === 'left_site') return tr(language, 'leftWebsite');
+  if (value.startsWith('allowed_')) return tr(language, 'temporarilyAllowed');
   return value.replace(/_/g, ' ');
 }
 
 const styles = StyleSheet.create({
   root: {flex: 1},
+  rtl: {direction: 'rtl'},
+  ltr: {direction: 'ltr'},
+  arabicText: {fontFamily: 'IBMPlexSansArabic', textAlign: 'right', writingDirection: 'rtl'},
+  domain: {writingDirection: 'ltr', textAlign: 'left'},
   scroll: {paddingHorizontal: 22, paddingBottom: 32},
+  creditBar: {height: 32, borderWidth: 1, borderRadius: 10, borderCurve: 'continuous',
+    paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    marginBottom: 16},
+  creditText: {fontSize: 11, fontWeight: '600'},
+  socialLinks: {flexDirection: 'row', alignItems: 'center', gap: 7},
+  socialIcon: {width: 20, height: 20, borderRadius: 6, borderCurve: 'continuous',
+    alignItems: 'center', justifyContent: 'center'},
+  socialIconText: {fontFamily: 'sans-serif', fontSize: 8, fontWeight: '800',
+    textAlign: 'center', writingDirection: 'ltr'},
+  linkedinIcon: {backgroundColor: '#0A66C2'},
+  linkedinIconText: {color: '#FFFFFF', fontFamily: 'sans-serif', fontSize: 11,
+    fontWeight: '800', textAlign: 'center', writingDirection: 'ltr'},
   header: {marginBottom: 24},
   eyebrow: {fontSize: 11, fontWeight: '800', letterSpacing: 1.7},
   title: {fontSize: 32, fontWeight: '700', letterSpacing: -0.9, marginTop: 5},

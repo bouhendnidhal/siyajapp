@@ -1,4 +1,5 @@
 import {NativeModules} from 'react-native';
+import {Language} from './i18n';
 
 export type RiskCategory = 'ADULT' | 'PHISHING' | 'MALWARE' | 'SUSPICIOUS';
 export type RiskEvent = {
@@ -60,6 +61,8 @@ export const engine = NativeModules.DnsProtection as {
   getCompanionSettings(): Promise<string>;
   setCompanionSettings(json: string): Promise<string>;
   getCompanionImageDirectory(): Promise<string>;
+  getLanguage(): Promise<Language>;
+  setLanguage(language: Language): Promise<Language>;
 };
 
 export function parseHistory(raw: string | null): RiskEvent[] {
