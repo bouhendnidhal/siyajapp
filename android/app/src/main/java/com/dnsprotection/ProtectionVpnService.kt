@@ -144,19 +144,22 @@ class ProtectionVpnService : VpnService() {
   }
 
   private fun showNotification() {
+    val arabic = LanguagePrefs.read(this) == "ar"
     val manager = getSystemService(NotificationManager::class.java)
-    manager.createNotificationChannel(NotificationChannel("protection", "DNS protection", NotificationManager.IMPORTANCE_LOW))
+    manager.createNotificationChannel(NotificationChannel("protection",
+      if (arabic) "حماية DNS" else "DNS protection", NotificationManager.IMPORTANCE_LOW))
     val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
     val stop = PendingIntent.getService(this, 1,
       Intent(this, ProtectionVpnService::class.java).setAction(ACTION_STOP),
       PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     val notification = Notification.Builder(this, "protection")
       .setSmallIcon(android.R.drawable.ic_lock_lock)
-      .setContentTitle("DNS Protection active")
-      .setContentText("Risky domains are checked locally")
+      .setContentTitle(if (arabic) "حماية DNS مفعّلة" else "DNS Protection active")
+      .setContentText(if (arabic) "تُفحص النطاقات الخطرة على جهازك" else "Risky domains are checked locally")
       .setContentIntent(open)
       .setOngoing(true)
-      .addAction(Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel, "Stop protection", stop).build())
+      .addAction(Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel,
+        if (arabic) "إيقاف الحماية" else "Stop protection", stop).build())
       .build()
     if (Build.VERSION.SDK_INT >= 34) startForeground(1001, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)
     else startForeground(1001, notification)
@@ -284,5 +287,10 @@ class ProtectionVpnService : VpnService() {
 
   fun refreshCompanion() {
     if (::companion.isInitialized) companion.refreshSettings()
+  }
+
+  fun refreshLanguage() {
+    refreshCompanion()
+    if (active) showNotification()
   }
 }

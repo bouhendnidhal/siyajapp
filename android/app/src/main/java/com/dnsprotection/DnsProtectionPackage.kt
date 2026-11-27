@@ -129,6 +129,18 @@ class DnsProtectionModule(private val context: ReactApplicationContext) : ReactC
     catch (error: Exception) { promise.reject("IMAGE_DIR", error) }
   }
 
+  @ReactMethod fun getLanguage(promise: Promise) {
+    promise.resolve(LanguagePrefs.read(context))
+  }
+
+  @ReactMethod fun setLanguage(language: String, promise: Promise) {
+    try {
+      LanguagePrefs.save(context, language)
+      ProtectionVpnService.instance?.refreshLanguage()
+      promise.resolve(language)
+    } catch (error: Exception) { promise.reject("LANGUAGE_WRITE", error) }
+  }
+
   private fun openSettings(intent: Intent, promise: Promise) {
     try {
       intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

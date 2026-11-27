@@ -37,6 +37,14 @@ internal class FloatingCompanion(
   private val main = Handler(Looper.getMainLooper())
   private val windows = context.getSystemService(WindowManager::class.java)
   private val density = context.resources.displayMetrics.density
+  private val arabicFont by lazy {
+    try { Typeface.createFromAsset(context.assets, "fonts/IBMPlexSansArabic.ttf") }
+    catch (_: Exception) { Typeface.DEFAULT }
+  }
+  private val arabicBoldFont by lazy {
+    try { Typeface.createFromAsset(context.assets, "fonts/IBMPlexSansArabic_bold.ttf") }
+    catch (_: Exception) { Typeface.DEFAULT_BOLD }
+  }
   private var root: LinearLayout? = null
   private var params: WindowManager.LayoutParams? = null
   private var currentDomain = ""
@@ -116,7 +124,7 @@ internal class FloatingCompanion(
       character = settings.character
       imagePath = settings.imagePath
       setOnTouchListener(DragListener())
-      contentDescription = "Floating protection companion"
+      contentDescription = if (LanguagePrefs.read(context) == "ar") "رفيق الحماية العائم" else "Floating protection companion"
     }
     val faceSize = when (settings.size) {
       "small" -> 52
@@ -169,6 +177,7 @@ internal class FloatingCompanion(
   }
 
   private fun makeCard(): LinearLayout {
+    val arabic = LanguagePrefs.read(context) == "ar"
     val color = when (currentRisk) {
       Risk.ADULT -> Color.rgb(189, 40, 59)
       Risk.PHISHING, Risk.MALWARE -> Color.rgb(201, 91, 30)
@@ -176,6 +185,7 @@ internal class FloatingCompanion(
     }
     val card = LinearLayout(context).apply {
       orientation = LinearLayout.VERTICAL
+      layoutDirection = if (arabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
       setPadding(dp(15), dp(12), dp(15), dp(12))
       background = GradientDrawable().apply {
         setColor(Color.rgb(24, 34, 49))
@@ -187,35 +197,37 @@ internal class FloatingCompanion(
     val width = minOf(dp(255), context.resources.displayMetrics.widthPixels - dp(95))
     card.layoutParams = LinearLayout.LayoutParams(width, LinearLayout.LayoutParams.WRAP_CONTENT)
     val title = when (currentRisk) {
-      Risk.ADULT -> "Content blocked"
-      Risk.PHISHING -> "Phishing site blocked"
-      Risk.MALWARE -> "Malware site blocked"
-      Risk.SUSPICIOUS -> "Suspicious website"
-      else -> "DNS Protection"
+      Risk.ADULT -> if (arabic) "حُجب المحتوى" else "Content blocked"
+      Risk.PHISHING -> if (arabic) "حُجب موقع تصيّد" else "Phishing site blocked"
+      Risk.MALWARE -> if (arabic) "حُجب موقع ضار" else "Malware site blocked"
+      Risk.SUSPICIOUS -> if (arabic) "موقع مشبوه" else "Suspicious website"
+      else -> if (arabic) "حماية DNS" else "DNS Protection"
     }
-    card.addView(label(if (preview) "Preview · $title" else title, 16f, true, Color.WHITE))
-    card.addView(label(currentDomain, 13f, false, Color.rgb(207, 222, 237)))
+    card.addView(label(if (preview) "${if (arabic) "معاينة" else "Preview"} · $title" else title, 16f, true, Color.WHITE))
+    card.addView(label(currentDomain, 13f, false, Color.rgb(207, 222, 237), true))
     val message = when (currentRisk) {
-      Risk.ADULT -> "This content has been blocked."
-      Risk.PHISHING, Risk.MALWARE -> "Stop! This website may harm your device."
-      Risk.SUSPICIOUS -> "Be careful, this website looks suspicious."
+      Risk.ADULT -> if (arabic) "حُجب هذا المحتوى." else "This content has been blocked."
+      Risk.PHISHING, Risk.MALWARE -> if (arabic) "توقف! قد يضر هذا الموقع بجهازك." else "Stop! This website may harm your device."
+      Risk.SUSPICIOUS -> if (arabic) "انتبه، يبدو هذا الموقع مشبوهاً." else "Be careful, this website looks suspicious."
       else -> ""
     }
     card.addView(label(message, 14f, false, Color.WHITE))
     val buttons = LinearLayout(context).apply {
       orientation = LinearLayout.HORIZONTAL
+      layoutDirection = if (arabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
       gravity = Gravity.END
       setPadding(0, dp(9), 0, 0)
     }
     if (currentRisk == Risk.SUSPICIOUS) {
-      buttons.addView(button("Dismiss", color) { collapseCard() })
+      buttons.addView(button(if (arabic) "إغلاق" else "Dismiss", color) { collapseCard() })
     } else {
-      buttons.addView(button("Leave website", color) { leaveWebsite() })
+      buttons.addView(button(if (arabic) "مغادرة الموقع" else "Leave website", color) { leaveWebsite() })
       if (currentRisk.canBypass) {
-        buttons.addView(button("Continue anyway", color) {
+        buttons.addView(button(if (arabic) "المتابعة رغم الخطر" else "Continue anyway", color) {
           if (!preview) {
             onAllowDangerous(currentDomain)
-            Toast.makeText(context, "Allowed for 10 minutes. Reload the page.", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, if (arabic) "سُمح بالموقع لمدة 10 دقائق. أعد تحميل الصفحة."
+              else "Allowed for 10 minutes. Reload the page.", Toast.LENGTH_LONG).show()
           }
           hideNow()
         })
@@ -225,18 +237,26 @@ internal class FloatingCompanion(
     return card
   }
 
-  private fun label(value: String, size: Float, bold: Boolean, color: Int): TextView =
+  private fun label(value: String, size: Float, bold: Boolean, color: Int, domain: Boolean = false): TextView =
     TextView(context).apply {
+      val arabic = LanguagePrefs.read(context) == "ar" && !domain
       text = value
       textSize = size
       setTextColor(color)
-      if (bold) typeface = Typeface.DEFAULT_BOLD
+      typeface = if (arabic) { if (bold) arabicBoldFont else arabicFont }
+        else if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+      textDirection = if (arabic) View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
+      gravity = if (arabic) Gravity.RIGHT else Gravity.LEFT
       maxLines = if (size == 13f) 2 else 3
       setPadding(0, 0, 0, dp(4))
     }
 
   private fun button(value: String, color: Int, action: () -> Unit): TextView =
     TextView(context).apply {
+      if (LanguagePrefs.read(context) == "ar") {
+        typeface = arabicBoldFont
+        textDirection = View.TEXT_DIRECTION_RTL
+      }
       text = value
       textSize = 12f
       setTextColor(Color.WHITE)
