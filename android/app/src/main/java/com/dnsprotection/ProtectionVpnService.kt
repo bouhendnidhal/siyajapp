@@ -105,7 +105,7 @@ class ProtectionVpnService : VpnService() {
     if (tunnel != null) return Service.START_STICKY
     try {
       tunnel = Builder()
-        .setSession("DNS Protection")
+        .setSession("Siyaj")
         .setBlocking(true)
         .setMtu(1500)
         .addAddress("10.111.0.2", 32)
@@ -147,14 +147,14 @@ class ProtectionVpnService : VpnService() {
     val arabic = LanguagePrefs.read(this) == "ar"
     val manager = getSystemService(NotificationManager::class.java)
     manager.createNotificationChannel(NotificationChannel("protection",
-      if (arabic) "حماية DNS" else "DNS protection", NotificationManager.IMPORTANCE_LOW))
+      "Siyaj", NotificationManager.IMPORTANCE_LOW))
     val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
     val stop = PendingIntent.getService(this, 1,
       Intent(this, ProtectionVpnService::class.java).setAction(ACTION_STOP),
       PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     val notification = Notification.Builder(this, "protection")
       .setSmallIcon(android.R.drawable.ic_lock_lock)
-      .setContentTitle(if (arabic) "حماية DNS مفعّلة" else "DNS Protection active")
+      .setContentTitle(if (arabic) "Siyaj مفعّل" else "Siyaj active")
       .setContentText(if (arabic) "تُفحص النطاقات الخطرة على جهازك" else "Risky domains are checked locally")
       .setContentIntent(open)
       .setOngoing(true)

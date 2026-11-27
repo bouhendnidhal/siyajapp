@@ -201,7 +201,7 @@ internal class FloatingCompanion(
       Risk.PHISHING -> if (arabic) "حُجب موقع تصيّد" else "Phishing site blocked"
       Risk.MALWARE -> if (arabic) "حُجب موقع ضار" else "Malware site blocked"
       Risk.SUSPICIOUS -> if (arabic) "موقع مشبوه" else "Suspicious website"
-      else -> if (arabic) "حماية DNS" else "DNS Protection"
+      else -> "Siyaj"
     }
     card.addView(label(if (preview) "${if (arabic) "معاينة" else "Preview"} · $title" else title, 16f, true, Color.WHITE))
     card.addView(label(currentDomain, 13f, false, Color.rgb(207, 222, 237), true))
